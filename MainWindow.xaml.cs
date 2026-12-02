@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using LibVLCSharp.Platforms.Windows;
 using LibVLCSharp.Shared;
 using LibVLCSharp.Shared.Structures;
@@ -10,6 +11,8 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage.Pickers;
 using CoreVirtualKeyStates = Windows.UI.Core.CoreVirtualKeyStates;
 using VirtualKey = Windows.System.VirtualKey;
@@ -25,9 +28,24 @@ namespace BbsPlayer
         private const string FullscreenGlyph = "\uE740";
         private const string ExitFullscreenGlyph = "\uE73F";
 
+        private const string SourceUrl = "https://github.com/NBacon659/bbs-player";
+        private const string StudioUrl = "https://baconbitsstudio.com";
+
+        // Positions within this distance of either end are not worth resuming from.
+        private const long ResumeMarginMs = 30_000;
+
+        private static readonly float[] SpeedOptions = { 0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f };
+        private static readonly string[] SubtitleExtensions = { ".srt", ".ass", ".ssa", ".sub", ".vtt" };
+
+        private readonly AppSettings _settings = AppSettings.Load();
+        private readonly string[] _startupArgs;
+
         private LibVLC? _libvlc;
         private MediaPlayer? _mp;
         private Media? _media;
+
+        private string? _currentFilePath; // null while a disc (or nothing) is playing
+        private long _pendingResumeMs;    // applied once, when playback actually starts
 
         private bool _isDisc;          // current media is a DVD (arrow keys drive the disc menu)
         private bool _isSeeking;       // user is dragging the seek slider
@@ -35,16 +53,26 @@ namespace BbsPlayer
         private bool _isFullscreen;
         private bool _pointerOverControls;
         private bool _flyoutOpen;
+        private bool _dialogOpen;
 
         private readonly DispatcherTimer _hideTimer;
+        private readonly DispatcherTimer _messageTimer;
 
-        public MainWindow()
+        public MainWindow(string[] startupArgs)
         {
+            _startupArgs = startupArgs;
+
             InitializeComponent();
 
             ExtendsContentIntoTitleBar = true;
             SetTitleBar(AppTitleBar);
             AppWindow.Title = "BBS Player";
+
+            var iconPath = AssetPath("app.ico");
+            if (File.Exists(iconPath)) AppWindow.SetIcon(iconPath);
+
+            VolumeSlider.Value = _settings.Volume;
+            ApplyAlwaysOnTop();
 
             // LibVLC can only be created once the VideoView has built its swap chain.
             VideoView.Initialized += VideoView_Initialized;
@@ -57,7 +85,17 @@ namespace BbsPlayer
 
             _hideTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
             _hideTimer.Tick += HideTimer_Tick;
+
+            _messageTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+            _messageTimer.Tick += (s, e) =>
+            {
+                _messageTimer.Stop();
+                MessageBar.IsOpen = false;
+            };
         }
+
+        private static string AssetPath(string fileName) =>
+            Path.Combine(AppContext.BaseDirectory, "Assets", fileName);
 
         // ---------------------------------------------------------------- engine setup
 
@@ -73,11 +111,27 @@ namespace BbsPlayer
             _mp.Playing += (s, a) => RunOnUi(OnPlaying);
             _mp.Paused += (s, a) => RunOnUi(OnPaused);
             _mp.Stopped += (s, a) => RunOnUi(OnStopped);
-            _mp.EndReached += (s, a) => RunOnUi(() => _mp?.Stop());
+            _mp.EndReached += (s, a) => RunOnUi(OnEndReached);
             _mp.EncounteredError += (s, a) => RunOnUi(() =>
                 ShowError("That couldn't be played. If it's a disc, check that it's inserted and readable."));
 
             PlayPauseButton.Focus(FocusState.Programmatic);
+
+            OpenStartupMedia();
+        }
+
+        /// <summary>Handles "BbsPlayer.exe file" (file associations) and "BbsPlayer.exe --disc E:\" (AutoPlay).</summary>
+        private void OpenStartupMedia()
+        {
+            if (_startupArgs.Length == 0) return;
+
+            if (string.Equals(_startupArgs[0], "--disc", StringComparison.OrdinalIgnoreCase))
+            {
+                if (_startupArgs.Length > 1) OpenPath(_startupArgs[1], forceDisc: true);
+                return;
+            }
+
+            OpenPath(_startupArgs[0]);
         }
 
         private void RunOnUi(Action action)
@@ -88,6 +142,11 @@ namespace BbsPlayer
         private void MainWindow_Closed(object sender, WindowEventArgs args)
         {
             _hideTimer.Stop();
+            _messageTimer.Stop();
+
+            SaveResumePosition();
+            _settings.Volume = (int)VolumeSlider.Value;
+            _settings.Save();
 
             var mp = _mp;
             _mp = null;
@@ -105,18 +164,20 @@ namespace BbsPlayer
 
         private async void OpenFile_Click(object sender, RoutedEventArgs e)
         {
-            if (_libvlc == null) return;
+            var path = await PickFileAsync(PickerLocationId.VideosLibrary, "*");
+            if (path != null) OpenPath(path);
+        }
 
-            var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.VideosLibrary };
-            picker.FileTypeFilter.Add("*");
+        private async Task<string?> PickFileAsync(PickerLocationId start, params string[] extensions)
+        {
+            var picker = new FileOpenPicker { SuggestedStartLocation = start };
+            foreach (var extension in extensions) picker.FileTypeFilter.Add(extension);
 
             // Unpackaged WinUI 3 apps must tell the picker which window owns it.
             WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
 
             var file = await picker.PickSingleFileAsync();
-            if (file == null || _libvlc == null) return;
-
-            StartPlayback(new Media(_libvlc, file.Path, FromType.FromPath), file.Name, isDisc: false);
+            return file?.Path;
         }
 
         private void PlayFirstDisc_Click(object sender, RoutedEventArgs e)
@@ -128,29 +189,91 @@ namespace BbsPlayer
                 return;
             }
 
-            PlayDisc(drive);
+            PlayDiscFolder(drive.Name);
         }
 
-        private void PlayDisc(DriveInfo drive)
+        /// <summary>Opens a media file, a drive root, or a folder containing VIDEO_TS.</summary>
+        private void OpenPath(string path, bool forceDisc = false)
+        {
+            path = path.Trim().Trim('"');
+            if (path.Length == 2 && path[1] == ':') path += "\\"; // "E:" -> "E:\"
+
+            try
+            {
+                if (forceDisc || LooksLikeDisc(path))
+                {
+                    PlayDiscFolder(path);
+                    return;
+                }
+
+                if (File.Exists(path))
+                {
+                    PlayFile(path);
+                    return;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or UriFormatException)
+            {
+                // Fall through to the message below.
+            }
+
+            ShowError($"Couldn't open \"{path}\".");
+        }
+
+        private static bool LooksLikeDisc(string path)
+        {
+            if (!Directory.Exists(path)) return false;
+
+            return Directory.Exists(Path.Combine(path, "VIDEO_TS")) || IsVideoTsFolder(path);
+        }
+
+        private static bool IsVideoTsFolder(string path) =>
+            string.Equals(Path.GetFileName(path.TrimEnd('\\', '/')), "VIDEO_TS", StringComparison.OrdinalIgnoreCase);
+
+        private void PlayFile(string path)
         {
             if (_libvlc == null) return;
 
-            // "E:\" becomes the MRL "dvd:///E:/"
-            var mrl = "dvd:///" + drive.Name.Replace('\\', '/');
-            StartPlayback(new Media(_libvlc, mrl, FromType.FromLocation), DescribeDrive(drive), isDisc: true);
+            StartPlayback(new Media(_libvlc, path, FromType.FromPath), Path.GetFileName(path), isDisc: false, filePath: path);
         }
 
-        private static string DescribeDrive(DriveInfo drive)
+        private void PlayDiscFolder(string folder)
         {
-            var letter = drive.Name.TrimEnd('\\');
+            if (_libvlc == null) return;
+
+            // Point at the disc root rather than the VIDEO_TS folder inside it.
+            if (IsVideoTsFolder(folder))
+            {
+                folder = Path.GetDirectoryName(folder.TrimEnd('\\', '/')) ?? folder;
+            }
+
+            // "E:\" -> "file:///E:/" -> "dvd:///E:/" (Uri takes care of escaping spaces etc.)
+            var mrl = "dvd:///" + new Uri(folder).AbsoluteUri.Substring("file:///".Length);
+
+            StartPlayback(new Media(_libvlc, mrl, FromType.FromLocation), DescribeDisc(folder), isDisc: true, filePath: null);
+        }
+
+        private static string DescribeDisc(string folder)
+        {
+            var root = Path.GetPathRoot(folder);
+            var isDriveRoot = root != null &&
+                string.Equals(root.TrimEnd('\\'), folder.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
+
+            if (!isDriveRoot)
+            {
+                return Path.GetFileName(folder.TrimEnd('\\', '/'));
+            }
+
+            var letter = root!.TrimEnd('\\');
             try
             {
+                var drive = new DriveInfo(root);
                 if (drive.IsReady && !string.IsNullOrWhiteSpace(drive.VolumeLabel))
                 {
                     return $"{drive.VolumeLabel} ({letter})";
                 }
             }
-            catch (IOException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
             {
                 // Drive went away between the checks; fall through to the bare letter.
             }
@@ -158,7 +281,7 @@ namespace BbsPlayer
             return letter;
         }
 
-        private void StartPlayback(Media media, string displayName, bool isDisc)
+        private void StartPlayback(Media media, string displayName, bool isDisc, string? filePath)
         {
             if (_mp == null)
             {
@@ -166,21 +289,67 @@ namespace BbsPlayer
                 return;
             }
 
+            // Remember where the previous file was before replacing it.
+            SaveResumePosition();
+
             var previous = _media;
             _media = media;
             _isDisc = isDisc;
+            _currentFilePath = filePath;
+            _pendingResumeMs = 0;
 
-            ErrorBar.IsOpen = false;
+            if (filePath != null)
+            {
+                if (_settings.ResumePositions.TryGetValue(filePath, out var resumeMs)) _pendingResumeMs = resumeMs;
+                _settings.AddRecentFile(filePath);
+                _settings.Save();
+            }
+
+            MessageBar.IsOpen = false;
             NowPlayingText.Text = "—  " + displayName;
 
             _mp.Play(media);
             previous?.Dispose();
         }
 
+        /// <summary>Stores the current file's position so it can be resumed later. Files only, not discs.</summary>
+        private void SaveResumePosition()
+        {
+            if (_mp == null || _isDisc || _currentFilePath == null) return;
+
+            var time = _mp.Time;
+            var length = _mp.Length;
+
+            if (time > ResumeMarginMs && length > 0 && time < length - ResumeMarginMs)
+            {
+                _settings.SetResumePosition(_currentFilePath, time);
+            }
+            else
+            {
+                _settings.ResumePositions.Remove(_currentFilePath);
+            }
+        }
+
+        // ---------------------------------------------------------------- messages
+
         private void ShowError(string message)
         {
-            ErrorBar.Message = message;
-            ErrorBar.IsOpen = true;
+            _messageTimer.Stop();
+            MessageBar.Severity = InfoBarSeverity.Error;
+            MessageBar.Title = "Playback problem";
+            MessageBar.Message = message;
+            MessageBar.IsOpen = true;
+        }
+
+        private void ShowInfo(string message)
+        {
+            MessageBar.Severity = InfoBarSeverity.Informational;
+            MessageBar.Title = string.Empty;
+            MessageBar.Message = message;
+            MessageBar.IsOpen = true;
+
+            _messageTimer.Stop();
+            _messageTimer.Start();
         }
 
         // ---------------------------------------------------------------- player events (UI thread)
@@ -190,8 +359,18 @@ namespace BbsPlayer
             PlayPauseIcon.Glyph = PauseGlyph;
             EmptyState.Visibility = Visibility.Collapsed;
 
-            // LibVLC ignores volume changes made before audio output exists, so re-apply here.
-            if (_mp != null) _mp.Volume = (int)VolumeSlider.Value;
+            if (_mp != null)
+            {
+                // LibVLC ignores volume changes made before audio output exists, so re-apply here.
+                _mp.Volume = (int)VolumeSlider.Value;
+
+                if (_pendingResumeMs > 0)
+                {
+                    _mp.Time = _pendingResumeMs;
+                    ShowInfo($"Resumed from {FormatTime(_pendingResumeMs)}. Press Home to start over.");
+                    _pendingResumeMs = 0;
+                }
+            }
 
             ShowControls();
         }
@@ -213,6 +392,18 @@ namespace BbsPlayer
             CurrentText.Text = FormatTime(0);
 
             ShowControls();
+        }
+
+        private void OnEndReached()
+        {
+            // Finished: nothing to resume next time.
+            if (_currentFilePath != null)
+            {
+                _settings.ResumePositions.Remove(_currentFilePath);
+                _settings.Save();
+            }
+
+            _mp?.Stop();
         }
 
         private void OnLengthChanged(long lengthMs)
@@ -253,7 +444,12 @@ namespace BbsPlayer
             else _mp.Play();
         }
 
-        private void Stop_Click(object sender, RoutedEventArgs e) => _mp?.Stop();
+        private void Stop_Click(object sender, RoutedEventArgs e)
+        {
+            SaveResumePosition();
+            _settings.Save();
+            _mp?.Stop();
+        }
 
         private void PreviousChapter_Click(object sender, RoutedEventArgs e) => _mp?.PreviousChapter();
 
@@ -298,6 +494,21 @@ namespace BbsPlayer
             if (_mp != null) _mp.Volume = (int)e.NewValue;
         }
 
+        private void ChangeVolume(int delta)
+        {
+            VolumeSlider.Value = Math.Clamp(VolumeSlider.Value + delta, 0, 100);
+        }
+
+        private void InputLayer_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
+        {
+            var delta = e.GetCurrentPoint(InputLayer).Properties.MouseWheelDelta;
+            if (delta == 0) return;
+
+            ChangeVolume(delta > 0 ? 5 : -5);
+            ShowControls();
+            e.Handled = true;
+        }
+
         private void Mute_Click(object sender, RoutedEventArgs e) => ToggleMute();
 
         private void ToggleMute()
@@ -307,6 +518,35 @@ namespace BbsPlayer
             var mute = !_mp.Mute;
             _mp.Mute = mute;
             MuteIcon.Glyph = mute ? MuteGlyph : VolumeGlyph;
+        }
+
+        // ---------------------------------------------------------------- drag and drop
+
+        private void VideoHost_DragOver(object sender, DragEventArgs e)
+        {
+            if (e.DataView.Contains(StandardDataFormats.StorageItems))
+            {
+                e.AcceptedOperation = DataPackageOperation.Copy;
+            }
+        }
+
+        private async void VideoHost_Drop(object sender, DragEventArgs e)
+        {
+            if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
+
+            var items = await e.DataView.GetStorageItemsAsync();
+            if (items.Count == 0) return;
+
+            var path = items[0].Path;
+
+            // A subtitle file dropped onto a playing video is attached instead of opened.
+            if (_media != null && SubtitleExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase))
+            {
+                AddSubtitleFile(path);
+                return;
+            }
+
+            OpenPath(path);
         }
 
         // ---------------------------------------------------------------- flyouts
@@ -325,13 +565,13 @@ namespace BbsPlayer
 
             foreach (var drive in drives)
             {
-                var target = drive;
+                var root = drive.Name;
                 var item = new MenuFlyoutItem
                 {
-                    Text = target.IsReady ? DescribeDrive(target) : $"{target.Name.TrimEnd('\\')} (no disc)",
-                    IsEnabled = target.IsReady,
+                    Text = drive.IsReady ? DescribeDisc(root) : $"{root.TrimEnd('\\')} (no disc)",
+                    IsEnabled = drive.IsReady,
                 };
-                item.Click += (s, a) => PlayDisc(target);
+                item.Click += (s, a) => PlayDiscFolder(root);
                 DiscFlyout.Items.Add(item);
             }
         }
@@ -388,6 +628,11 @@ namespace BbsPlayer
             _flyoutOpen = true;
             FillTrackFlyout(SubtitleFlyout, _mp?.SpuDescription, _mp?.Spu ?? -1,
                 id => _mp?.SetSpu(id), "No subtitles");
+
+            SubtitleFlyout.Items.Add(new MenuFlyoutSeparator());
+            var addItem = new MenuFlyoutItem { Text = "Add subtitle file…", IsEnabled = _media != null };
+            addItem.Click += AddSubtitle_Click;
+            SubtitleFlyout.Items.Add(addItem);
         }
 
         private static void FillTrackFlyout(MenuFlyout flyout, TrackDescription[]? tracks, int currentId,
@@ -414,10 +659,209 @@ namespace BbsPlayer
             }
         }
 
+        private void MoreFlyout_Opening(object? sender, object e)
+        {
+            _flyoutOpen = true;
+            MoreFlyout.Items.Clear();
+
+            var hasMedia = _mp != null && _media != null;
+
+            // Playback speed
+            var speedMenu = new MenuFlyoutSubItem { Text = "Playback speed", IsEnabled = hasMedia };
+            var currentRate = _mp?.Rate ?? 1f;
+            foreach (var speed in SpeedOptions)
+            {
+                var rate = speed;
+                var item = new ToggleMenuFlyoutItem
+                {
+                    Text = rate == 1f ? "Normal" : $"{rate:0.##}x",
+                    IsChecked = Math.Abs(currentRate - rate) < 0.01f,
+                };
+                item.Click += (s, a) => _mp?.SetRate(rate);
+                speedMenu.Items.Add(item);
+            }
+            MoreFlyout.Items.Add(speedMenu);
+
+            // Aspect ratio
+            var aspectMenu = new MenuFlyoutSubItem { Text = "Aspect ratio", IsEnabled = hasMedia };
+            var currentAspect = _mp?.AspectRatio;
+            foreach (var (label, value) in new (string, string?)[] { ("Default", null), ("16:9", "16:9"), ("4:3", "4:3"), ("21:9", "21:9") })
+            {
+                var aspect = value;
+                var item = new ToggleMenuFlyoutItem
+                {
+                    Text = label,
+                    IsChecked = string.IsNullOrEmpty(aspect) ? string.IsNullOrEmpty(currentAspect) : aspect == currentAspect,
+                };
+                item.Click += (s, a) => { if (_mp != null) _mp.AspectRatio = aspect; };
+                aspectMenu.Items.Add(item);
+            }
+            MoreFlyout.Items.Add(aspectMenu);
+
+            var snapshotItem = new MenuFlyoutItem { Text = "Take snapshot", IsEnabled = hasMedia };
+            snapshotItem.Click += (s, a) => TakeSnapshot();
+            MoreFlyout.Items.Add(snapshotItem);
+
+            MoreFlyout.Items.Add(new MenuFlyoutSeparator());
+
+            // Recent files
+            var recentMenu = new MenuFlyoutSubItem { Text = "Recent files", IsEnabled = _settings.RecentFiles.Count > 0 };
+            foreach (var recent in _settings.RecentFiles)
+            {
+                var path = recent;
+                var item = new MenuFlyoutItem { Text = Path.GetFileName(path) };
+                ToolTipService.SetToolTip(item, path);
+                item.Click += (s, a) => OpenPath(path);
+                recentMenu.Items.Add(item);
+            }
+            if (_settings.RecentFiles.Count > 0)
+            {
+                recentMenu.Items.Add(new MenuFlyoutSeparator());
+                var clearItem = new MenuFlyoutItem { Text = "Clear recent files" };
+                clearItem.Click += (s, a) =>
+                {
+                    _settings.RecentFiles.Clear();
+                    _settings.Save();
+                };
+                recentMenu.Items.Add(clearItem);
+            }
+            MoreFlyout.Items.Add(recentMenu);
+
+            var onTopItem = new ToggleMenuFlyoutItem { Text = "Always on top", IsChecked = _settings.AlwaysOnTop };
+            onTopItem.Click += (s, a) =>
+            {
+                _settings.AlwaysOnTop = !_settings.AlwaysOnTop;
+                _settings.Save();
+                ApplyAlwaysOnTop();
+            };
+            MoreFlyout.Items.Add(onTopItem);
+
+            var defaultItem = new MenuFlyoutItem { Text = "Set as default player…" };
+            defaultItem.Click += (s, a) =>
+            {
+                // Windows only lets the user choose defaults, so open the Default apps page.
+                _ = Windows.System.Launcher.LaunchUriAsync(new Uri("ms-settings:defaultapps"));
+            };
+            MoreFlyout.Items.Add(defaultItem);
+
+            MoreFlyout.Items.Add(new MenuFlyoutSeparator());
+
+            var aboutItem = new MenuFlyoutItem { Text = "About BBS Player" };
+            aboutItem.Click += async (s, a) => await ShowAboutAsync();
+            MoreFlyout.Items.Add(aboutItem);
+        }
+
         private void Flyout_Closed(object? sender, object e)
         {
             _flyoutOpen = false;
             RestartHideTimer();
+        }
+
+        // ---------------------------------------------------------------- extras
+
+        private async void AddSubtitle_Click(object sender, RoutedEventArgs e)
+        {
+            var path = await PickFileAsync(PickerLocationId.VideosLibrary, SubtitleExtensions);
+            if (path != null) AddSubtitleFile(path);
+        }
+
+        private void AddSubtitleFile(string path)
+        {
+            if (_mp == null || _media == null) return;
+
+            var added = _mp.AddSlave(MediaSlaveType.Subtitle, new Uri(path).AbsoluteUri, true);
+            if (added) ShowInfo($"Subtitles added: {Path.GetFileName(path)}");
+            else ShowError("That subtitle file couldn't be loaded.");
+        }
+
+        private void TakeSnapshot()
+        {
+            if (_mp == null || _media == null) return;
+
+            try
+            {
+                var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "BBS Player");
+                Directory.CreateDirectory(folder);
+
+                var file = Path.Combine(folder, $"snapshot-{DateTime.Now:yyyyMMdd-HHmmss}.png");
+
+                // Width and height of 0 keep the video's native size.
+                if (_mp.TakeSnapshot(0, file, 0, 0)) ShowInfo($"Snapshot saved to {file}");
+                else ShowError("The snapshot couldn't be taken.");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                ShowError("The snapshot couldn't be saved to your Pictures folder.");
+            }
+        }
+
+        private void ApplyAlwaysOnTop()
+        {
+            if (AppWindow.Presenter is OverlappedPresenter presenter)
+            {
+                presenter.IsAlwaysOnTop = _settings.AlwaysOnTop;
+            }
+        }
+
+        private async Task ShowAboutAsync()
+        {
+            if (_dialogOpen) return;
+
+            var version = typeof(App).Assembly.GetName().Version;
+            var versionText = version == null ? string.Empty : $"Version {version.Major}.{version.Minor}.{version.Build}";
+
+            var panel = new StackPanel { Spacing = 10, MaxWidth = 420 };
+
+            var logoPath = AssetPath("logo.png");
+            if (File.Exists(logoPath))
+            {
+                panel.Children.Add(new Image
+                {
+                    Source = new BitmapImage(new Uri(logoPath)),
+                    Width = 112,
+                    Height = 112,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                });
+            }
+
+            panel.Children.Add(new TextBlock { Text = versionText, HorizontalAlignment = HorizontalAlignment.Center });
+            panel.Children.Add(new TextBlock
+            {
+                Text = "Copyright © 2026 BaconBitsStudio LLC",
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Opacity = 0.8,
+            });
+            panel.Children.Add(new TextBlock
+            {
+                Text = "BBS Player is free software, licensed under the GNU General Public License, version 3 or later. " +
+                       "It comes with no warranty. Playback is powered by LibVLC and LibVLCSharp from the VideoLAN project; " +
+                       "see THIRD-PARTY-NOTICES in the install folder.",
+                TextWrapping = TextWrapping.Wrap,
+                Opacity = 0.8,
+            });
+
+            var links = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center };
+            links.Children.Add(new HyperlinkButton { Content = "baconbitsstudio.com", NavigateUri = new Uri(StudioUrl) });
+            links.Children.Add(new HyperlinkButton { Content = "Source code", NavigateUri = new Uri(SourceUrl) });
+            panel.Children.Add(links);
+
+            var dialog = new ContentDialog
+            {
+                Title = "BBS Player",
+                Content = panel,
+                CloseButtonText = "Close",
+                XamlRoot = Content.XamlRoot,
+            };
+
+            _dialogOpen = true;
+            try
+            {
+                await dialog.ShowAsync();
+            }
+            finally
+            {
+                _dialogOpen = false;
+            }
         }
 
         // ---------------------------------------------------------------- fullscreen
@@ -434,6 +878,10 @@ namespace BbsPlayer
             AppWindow.SetPresenter(fullscreen ? AppWindowPresenterKind.FullScreen : AppWindowPresenterKind.Default);
             AppTitleBar.Visibility = fullscreen ? Visibility.Collapsed : Visibility.Visible;
             FullscreenIcon.Glyph = fullscreen ? ExitFullscreenGlyph : FullscreenGlyph;
+
+            // Leaving fullscreen creates a fresh window presenter, so re-apply this.
+            if (!fullscreen) ApplyAlwaysOnTop();
+
             ShowControls();
         }
 
@@ -482,7 +930,7 @@ namespace BbsPlayer
 
         private void Root_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
         {
-            if (_flyoutOpen) return; // let open menus handle their own keys
+            if (_flyoutOpen || _dialogOpen) return; // let open menus and dialogs handle their own keys
 
             var ctrl = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control)
                 .HasFlag(CoreVirtualKeyStates.Down);
@@ -515,6 +963,15 @@ namespace BbsPlayer
                     OpenFile_Click(this, new RoutedEventArgs());
                     break;
 
+                case VirtualKey.S:
+                    if (!ctrl) return;
+                    TakeSnapshot();
+                    break;
+
+                case VirtualKey.Home:
+                    SeekTo(0);
+                    break;
+
                 case VirtualKey.Enter:
                     if (!discNavigation) return;
                     _mp!.Navigate((uint)NavigationMode.Activate);
@@ -532,12 +989,12 @@ namespace BbsPlayer
 
                 case VirtualKey.Up:
                     if (discNavigation) _mp!.Navigate((uint)NavigationMode.Up);
-                    else VolumeSlider.Value = Math.Min(100, VolumeSlider.Value + 5);
+                    else ChangeVolume(5);
                     break;
 
                 case VirtualKey.Down:
                     if (discNavigation) _mp!.Navigate((uint)NavigationMode.Down);
-                    else VolumeSlider.Value = Math.Max(0, VolumeSlider.Value - 5);
+                    else ChangeVolume(-5);
                     break;
 
                 default:

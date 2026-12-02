@@ -13,6 +13,16 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
 
+    <!-- Product metadata (shown in the exe's Properties and the About dialog) -->
+    <Version>0.2.0</Version>
+    <Product>BBS Player</Product>
+    <Company>BaconBitsStudio LLC</Company>
+    <Copyright>Copyright (C) 2026 BaconBitsStudio LLC. Licensed under GPL-3.0-or-later.</Copyright>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+
+    <!-- Keep build outputs for the installer out of the project's own file globbing -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);publish\**;installer\**</DefaultItemExcludes>
+
     <!-- WinUI 3, unpackaged (plain .exe, no MSIX), with the Windows App SDK and .NET runtime bundled -->
     <UseWinUI>true</UseWinUI>
     <WindowsPackageType>None</WindowsPackageType>
@@ -32,6 +42,13 @@
     <!-- The VLC engine itself. Pinned to the version the official LibVLCSharp WinUI sample uses. -->
     <PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.18" />
     <Manifest Include="$(ApplicationManifest)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Logo and icon ship next to the exe -->
+    <Content Remove="Assets\**" />
+    <None Remove="Assets\**" />
+    <Content Include="Assets\**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

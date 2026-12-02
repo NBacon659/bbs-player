@@ -29,7 +29,7 @@
         <!-- Custom title bar (drag region) -->
         <Grid x:Name="AppTitleBar" Height="40" Padding="16,0,150,0">
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="10">
-                <FontIcon Glyph="&#xE714;" FontSize="14" />
+                <Image Source="ms-appx:///Assets/logo.png" Width="20" Height="20" />
                 <TextBlock Text="BBS Player" Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center" />
                 <TextBlock x:Name="NowPlayingText"
                            Style="{StaticResource CaptionTextBlockStyle}"
@@ -40,7 +40,9 @@
         </Grid>
 
         <!-- Video area with overlaid controls -->
-        <Grid x:Name="VideoHost" Grid.Row="1" Background="Black" PointerMoved="VideoHost_PointerMoved">
+        <Grid x:Name="VideoHost" Grid.Row="1" Background="Black"
+              PointerMoved="VideoHost_PointerMoved"
+              AllowDrop="True" DragOver="VideoHost_DragOver" Drop="VideoHost_Drop">
 
             <lvs:VideoView x:Name="VideoView" />
 
@@ -48,12 +50,13 @@
             <Border x:Name="InputLayer"
                     Background="Transparent"
                     Tapped="InputLayer_Tapped"
+                    PointerWheelChanged="InputLayer_PointerWheelChanged"
                     DoubleTapped="InputLayer_DoubleTapped" />
 
             <!-- Shown when nothing is playing -->
             <StackPanel x:Name="EmptyState" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="16">
-                <FontIcon Glyph="&#xE714;" FontSize="56" Opacity="0.5" />
-                <TextBlock Text="Open a file or a disc to start watching"
+                <Image Source="ms-appx:///Assets/logo.png" Width="128" Height="128" HorizontalAlignment="Center" />
+                <TextBlock Text="Open a file or a disc, or drop a file here"
                            Style="{StaticResource SubtitleTextBlockStyle}"
                            Opacity="0.8"
                            HorizontalAlignment="Center" />
@@ -73,9 +76,8 @@
                 </StackPanel>
             </StackPanel>
 
-            <InfoBar x:Name="ErrorBar"
+            <InfoBar x:Name="MessageBar"
                      Severity="Error"
-                     Title="Playback problem"
                      IsOpen="False"
                      VerticalAlignment="Top"
                      Margin="16" />
@@ -179,6 +181,13 @@
                                 <Button.Flyout>
                                     <MenuFlyout x:Name="SubtitleFlyout" Placement="Top"
                                                 Opening="SubtitleFlyout_Opening" Closed="Flyout_Closed" />
+                                </Button.Flyout>
+                            </Button>
+                            <Button Style="{StaticResource BarButton}" ToolTipService.ToolTip="More">
+                                <FontIcon Glyph="&#xE712;" FontSize="16" />
+                                <Button.Flyout>
+                                    <MenuFlyout x:Name="MoreFlyout" Placement="Top"
+                                                Opening="MoreFlyout_Opening" Closed="Flyout_Closed" />
                                 </Button.Flyout>
                             </Button>
                             <Button Style="{StaticResource BarButton}" Click="Mute_Click"

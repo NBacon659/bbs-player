@@ -4,3 +4,5 @@ obj/
 .idea/
 *.user
 *.suo
+publish/
+installer/output/
