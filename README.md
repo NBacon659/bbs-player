@@ -70,3 +70,5 @@ When you bump the version, change it in both `BbsPlayer.csproj` and `installer\B
 Copyright (C) 2026 BaconBitsStudio LLC.
 
 BBS Player is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It is distributed without any warranty. See `LICENSE` and `THIRD-PARTY-NOTICES.md`.
+
+The GPL covers the code only. The BBS Player and BaconBitsStudio names and the logo are not licensed under it: if you repackage or fork this project you must remove the logo and rename it. See `TRADEMARKS.md`.

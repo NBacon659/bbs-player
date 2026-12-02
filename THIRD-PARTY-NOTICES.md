@@ -5,6 +5,9 @@ GNU General Public License, version 3 or (at your option) any later version. See
 
 Source code: https://github.com/NBacon659/bbs-player
 
+The BBS Player and BaconBitsStudio names and the BaconBitsStudio logo are not licensed
+under the GPL and must not be used in repackaged or modified versions. See `TRADEMARKS.md`.
+
 BBS Player includes or depends on the following third-party software.
 
 | Component | Used for | License |

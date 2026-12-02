@@ -835,7 +835,8 @@ namespace BbsPlayer
             {
                 Text = "BBS Player is free software, licensed under the GNU General Public License, version 3 or later. " +
                        "It comes with no warranty. Playback is powered by LibVLC and LibVLCSharp from the VideoLAN project; " +
-                       "see THIRD-PARTY-NOTICES in the install folder.",
+                       "see THIRD-PARTY-NOTICES in the install folder. " +
+                       "The BBS Player name and logo are trademarks of BaconBitsStudio LLC and are not covered by that license.",
                 TextWrapping = TextWrapping.Wrap,
                 Opacity = 0.8,
             });
