@@ -1,0 +1,170 @@
+<UserControl
+    x:Class="BbsPlayer.Skins.LogoSkin"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    IsTabStop="False">
+
+    <!-- The Logo skin's controls. The artwork behind the video is LogoBackdrop; this layer adds the welcome
+         panel on the screen and a control bar across the bottom of the disc. Sizes and positions are set in
+         code from the chosen diameter. The root has no background, so clicks on empty areas pass through. -->
+    <Grid>
+        <Grid.Resources>
+            <Style x:Key="BarButton" TargetType="Button">
+                <Setter Property="Width" Value="40" />
+                <Setter Property="Height" Value="40" />
+                <Setter Property="Padding" Value="0" />
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="CornerRadius" Value="6" />
+            </Style>
+        </Grid.Resources>
+
+        <!-- Lies exactly over the video. Shown when nothing is playing -->
+        <Grid x:Name="ScreenArea" HorizontalAlignment="Left" VerticalAlignment="Top">
+            <!-- Covers the last video frame once playback stops, without taking clicks or drops from the video -->
+            <Border Background="#1C1C1C" IsHitTestVisible="False"
+                    Visibility="{x:Bind ViewModel.IsStopped, Mode=OneWay}" />
+            <StackPanel Visibility="{x:Bind ViewModel.IsStopped, Mode=OneWay}"
+                        HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
+                <Image Source="ms-appx:///Assets/logo.png" Width="72" Height="72" HorizontalAlignment="Center" />
+                <TextBlock Text="Open a file or a disc, or drop a file here"
+                           FontSize="14" Opacity="0.8" HorizontalAlignment="Center" />
+                <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Center">
+                    <Button Style="{StaticResource AccentButtonStyle}" Command="{x:Bind ViewModel.PlayFirstDiscCommand}">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon Glyph="&#xE958;" FontSize="16" />
+                            <TextBlock Text="Play disc" />
+                        </StackPanel>
+                    </Button>
+                    <Button Command="{x:Bind ViewModel.OpenFileCommand}">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon Glyph="&#xE8E5;" FontSize="16" />
+                            <TextBlock Text="Open file" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </StackPanel>
+        </Grid>
+
+        <!-- Control bar. It covers no video, so it never hides -->
+        <Border x:Name="ControlBar"
+                HorizontalAlignment="Center" VerticalAlignment="Top"
+                Padding="12,6,12,4"
+                CornerRadius="12"
+                Background="#E61C1C1C"
+                BorderBrush="#33FFFFFF"
+                BorderThickness="1">
+            <Grid RowSpacing="2">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <TextBlock Text="{x:Bind ViewModel.NowPlaying, Mode=OneWay}"
+                           Style="{StaticResource CaptionTextBlockStyle}" Opacity="0.7"
+                           HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" />
+
+                <!-- Seek row -->
+                <Grid Grid.Row="1" ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="{x:Bind ViewModel.PositionText, Mode=OneWay}" VerticalAlignment="Center"
+                               Style="{StaticResource CaptionTextBlockStyle}" />
+                    <Slider x:Name="SeekSlider" Grid.Column="1"
+                            Minimum="0" Maximum="1" Value="0"
+                            IsThumbToolTipEnabled="False"
+                            VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="2" Text="{x:Bind ViewModel.LengthText, Mode=OneWay}" VerticalAlignment="Center"
+                               Style="{StaticResource CaptionTextBlockStyle}" />
+                </Grid>
+
+                <!-- Transport and volume -->
+                <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="4" HorizontalAlignment="Center">
+                        <Button Style="{StaticResource BarButton}" Command="{x:Bind ViewModel.PreviousChapterCommand}"
+                                AutomationProperties.Name="Previous chapter" ToolTipService.ToolTip="Previous chapter">
+                            <FontIcon Glyph="&#xE892;" FontSize="16" />
+                        </Button>
+                        <Button x:Name="PlayPauseButton" Style="{StaticResource BarButton}" Width="44" Height="44"
+                                Command="{x:Bind ViewModel.PlayPauseCommand}" AutomationProperties.Name="Play / pause" ToolTipService.ToolTip="Play / pause (Space)">
+                            <FontIcon Glyph="{x:Bind PlayPauseGlyph(ViewModel.IsPlaying), Mode=OneWay}" FontSize="22" />
+                        </Button>
+                        <Button Style="{StaticResource BarButton}" Command="{x:Bind ViewModel.StopCommand}"
+                                AutomationProperties.Name="Stop" ToolTipService.ToolTip="Stop">
+                            <FontIcon Glyph="&#xE71A;" FontSize="16" />
+                        </Button>
+                        <Button Style="{StaticResource BarButton}" Command="{x:Bind ViewModel.NextChapterCommand}"
+                                AutomationProperties.Name="Next chapter" ToolTipService.ToolTip="Next chapter">
+                            <FontIcon Glyph="&#xE893;" FontSize="16" />
+                        </Button>
+                        <Button Style="{StaticResource BarButton}" Command="{x:Bind ViewModel.ToggleMuteCommand}"
+                                AutomationProperties.Name="Mute" ToolTipService.ToolTip="Mute (M)">
+                            <FontIcon Glyph="{x:Bind MuteGlyph(ViewModel.IsMuted), Mode=OneWay}" FontSize="16" />
+                        </Button>
+                        <Slider Width="90" Minimum="0" Maximum="100"
+                                Value="{x:Bind ViewModel.Volume, Mode=TwoWay}"
+                                VerticalAlignment="Center" Margin="4,0,4,0" />
+                </StackPanel>
+
+                <!-- Sources, tracks, and the window buttons this skin's borderless window lacks -->
+                <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Center">
+                        <Button Style="{StaticResource BarButton}" Width="34" Command="{x:Bind ViewModel.OpenFileCommand}"
+                                AutomationProperties.Name="Open file" ToolTipService.ToolTip="Open file (Ctrl+O)">
+                            <FontIcon Glyph="&#xE8E5;" FontSize="16" />
+                        </Button>
+                        <Button Style="{StaticResource BarButton}" Width="34" AutomationProperties.Name="Open disc" ToolTipService.ToolTip="Open disc">
+                            <FontIcon Glyph="&#xE958;" FontSize="16" />
+                            <Button.Flyout>
+                                <MenuFlyout x:Name="DiscFlyout" Placement="Top"
+                                            Opening="DiscFlyout_Opening" Closed="Flyout_Closed" />
+                            </Button.Flyout>
+                        </Button>
+                        <Button Style="{StaticResource BarButton}" Width="34" AutomationProperties.Name="Titles and disc menu" ToolTipService.ToolTip="Titles and disc menu">
+                            <FontIcon Glyph="&#xE8FD;" FontSize="16" />
+                            <Button.Flyout>
+                                <MenuFlyout x:Name="TitleFlyout" Placement="Top"
+                                            Opening="TitleFlyout_Opening" Closed="Flyout_Closed" />
+                            </Button.Flyout>
+                        </Button>
+                        <Button Style="{StaticResource BarButton}" Width="34" AutomationProperties.Name="Audio track" ToolTipService.ToolTip="Audio track">
+                            <FontIcon Glyph="&#xE8D6;" FontSize="16" />
+                            <Button.Flyout>
+                                <MenuFlyout x:Name="AudioFlyout" Placement="Top"
+                                            Opening="AudioFlyout_Opening" Closed="Flyout_Closed" />
+                            </Button.Flyout>
+                        </Button>
+                        <Button Style="{StaticResource BarButton}" Width="34" AutomationProperties.Name="Subtitles" ToolTipService.ToolTip="Subtitles">
+                            <FontIcon Glyph="&#xE7F0;" FontSize="16" />
+                            <Button.Flyout>
+                                <MenuFlyout x:Name="SubtitleFlyout" Placement="Top"
+                                            Opening="SubtitleFlyout_Opening" Closed="Flyout_Closed" />
+                            </Button.Flyout>
+                        </Button>
+                        <Button Style="{StaticResource BarButton}" Width="34" AutomationProperties.Name="More" ToolTipService.ToolTip="More">
+                            <FontIcon Glyph="&#xE712;" FontSize="16" />
+                            <Button.Flyout>
+                                <MenuFlyout x:Name="MoreFlyout" Placement="Top"
+                                            Opening="MoreFlyout_Opening" Closed="Flyout_Closed" />
+                            </Button.Flyout>
+                        </Button>
+                        <Button Style="{StaticResource BarButton}" Width="34" Click="Fullscreen_Click"
+                                AutomationProperties.Name="Fullscreen" ToolTipService.ToolTip="Fullscreen (F)">
+                            <FontIcon Glyph="&#xE740;" FontSize="16" />
+                        </Button>
+                        <Button Style="{StaticResource BarButton}" Width="34" Click="Minimize_Click"
+                                AutomationProperties.Name="Minimize" ToolTipService.ToolTip="Minimize">
+                            <FontIcon Glyph="&#xE921;" FontSize="14" />
+                        </Button>
+                        <Button Style="{StaticResource BarButton}" Width="34" Click="Close_Click"
+                                AutomationProperties.Name="Close" ToolTipService.ToolTip="Close">
+                            <FontIcon Glyph="&#xE8BB;" FontSize="14" />
+                        </Button>
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

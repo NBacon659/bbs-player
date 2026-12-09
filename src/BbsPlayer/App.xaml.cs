@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using BbsPlayer.Core.Services;
 using Microsoft.UI.Xaml;
 
 namespace BbsPlayer
@@ -19,7 +20,9 @@ namespace BbsPlayer
             // Usage:  BbsPlayer.exe "C:\path\movie.mkv"   or   BbsPlayer.exe --disc E:\
             var startupArgs = Environment.GetCommandLineArgs().Skip(1).ToArray();
 
-            _window = new MainWindow(startupArgs);
+            var settings = new JsonSettingsStore(JsonSettingsStore.DefaultPath);
+
+            _window = new MainWindow(settings, startupArgs);
             _window.Activate();
         }
     }

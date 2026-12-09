@@ -7,15 +7,31 @@ A Windows media and DVD player by BaconBitsStudio. C# + WinUI 3 for the interfac
 Requires the .NET SDK 8 or newer (`dotnet --list-sdks`).
 
 ```powershell
-dotnet run
+dotnet run --project src\BbsPlayer
 ```
 
 Open something directly:
 
 ```powershell
-dotnet run -- "C:\Videos\movie.mkv"
-dotnet run -- --disc E:\
+dotnet run --project src\BbsPlayer -- "C:\Videos\movie.mkv"
+dotnet run --project src\BbsPlayer -- --disc E:\
 ```
+
+Run the unit tests:
+
+```powershell
+dotnet test tests\BbsPlayer.Core.Tests
+```
+
+## How the code is organized
+
+| Project | What it holds |
+|---|---|
+| `src\BbsPlayer.Core` | Contracts and logic with no UI or LibVLC dependency: `IPlayerEngine`, `PlayerViewModel`, settings, recent/resume library, media-source detection. Unit tested. |
+| `src\BbsPlayer` | The WinUI app: `VlcPlayerEngine` (the only code that touches LibVLC), the window shell, and skins. |
+| `tests\BbsPlayer.Core.Tests` | xUnit tests for Core. |
+
+The layers only point one way: skin -> `PlayerViewModel` -> `IPlayerEngine`. A skin never touches the engine, and the engine knows nothing about the UI. Behavior that skins share (seek bar, menus, auto-hiding controls) lives in `src\BbsPlayer\Skins\Common`. The build plan is in `docs\BUILD_SCHEDULE.md`.
 
 ## Build the installer
 
@@ -27,7 +43,7 @@ Requires Inno Setup 6 (`winget install JRSoftware.InnoSetup`).
 
 The installer lands in `installer\output`. It registers BBS Player for common video and audio file types and as a DVD AutoPlay option. Windows does not let an installer make itself the default app; after installing, pick BBS Player in **Settings > Apps > Default apps** (or use **More > Set as default player** in the app).
 
-When you bump the version, change it in both `BbsPlayer.csproj` and `installer\BbsPlayer.iss`.
+When you bump the version, change it in `src\BbsPlayer\BbsPlayer.csproj`, `src\BbsPlayer.Core\BbsPlayer.Core.csproj` and `installer\BbsPlayer.iss`.
 
 ## Features
 
@@ -36,6 +52,7 @@ When you bump the version, change it in both `BbsPlayer.csproj` and `installer\B
 - Resumes files where you left off; recent files list
 - Playback speed, aspect ratio, external subtitle files, snapshots, always on top
 - Floating auto-hiding controls, fullscreen
+- Skins (**More > Skin**): Classic, and Logo, a round window filled with the logo artwork with the video between the pig's headphones (drag the artwork to move it; three sizes)
 
 ## Controls
 
@@ -54,16 +71,7 @@ When you bump the version, change it in both `BbsPlayer.csproj` and `installer\B
 
 ## Roadmap
 
-- Mouse clicks on DVD menus
-- Playlist / play queue and folder auto-advance
-- Single instance (opening a second file reuses the open window)
-- Media keys and Windows media overlay integration
-- Audio and subtitle delay, equalizer, video adjustments
-- Seek-bar thumbnails and chapter marks
-- Resume for discs
-- Hide the mouse cursor in fullscreen
-- Network streams
-- Settings page
+See `docs\BUILD_SCHEDULE.md` for the phased plan: themes, standard player behaviors, seek-bar upgrades, DVD menu mouse support, an audio visualizer, layout skins and shaped skins.
 
 ## License
 

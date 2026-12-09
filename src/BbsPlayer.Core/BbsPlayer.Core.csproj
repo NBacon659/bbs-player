@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Everything in BBS Player that does not need Windows UI or LibVLC: contracts, view models,
+       settings and library logic. Kept free of UI dependencies so it can be unit tested. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>BbsPlayer.Core</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>12.0</LangVersion>
+    <Version>0.3.0</Version>
+    <Company>BaconBitsStudio LLC</Company>
+    <Copyright>Copyright (C) 2026 BaconBitsStudio LLC. Licensed under GPL-3.0-or-later.</Copyright>
+  </PropertyGroup>
+
+</Project>

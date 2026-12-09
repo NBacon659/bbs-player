@@ -8,8 +8,12 @@ Set-Location $PSScriptRoot
 $publishDir = Join-Path $PSScriptRoot 'publish'
 if (Test-Path $publishDir) { Remove-Item -Recurse -Force $publishDir }
 
+Write-Host 'Running unit tests...'
+dotnet test tests\BbsPlayer.Core.Tests\BbsPlayer.Core.Tests.csproj --nologo
+if ($LASTEXITCODE -ne 0) { throw 'Unit tests failed; not building the installer.' }
+
 Write-Host 'Publishing BBS Player (Release, win-x64, self-contained)...'
-dotnet publish BbsPlayer.csproj -c Release -r win-x64 --self-contained true -o $publishDir
+dotnet publish src\BbsPlayer\BbsPlayer.csproj -c Release -r win-x64 --self-contained true -o $publishDir
 if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed.' }
 
 if (-not (Test-Path (Join-Path $publishDir 'BbsPlayer.exe'))) { throw 'Publish finished but BbsPlayer.exe is missing.' }

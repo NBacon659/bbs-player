@@ -2,7 +2,7 @@
 ; Build with build-installer.ps1 (it publishes the app into ..\publish first).
 
 #define AppName "BBS Player"
-#define AppVersion "0.2.0"
+#define AppVersion "0.3.0"
 #define AppPublisher "BaconBitsStudio LLC"
 #define AppUrl "https://baconbitsstudio.com"
 #define AppExe "BbsPlayer.exe"
@@ -27,7 +27,7 @@ DisableProgramGroupPage=yes
 LicenseFile=..\LICENSE
 OutputDir=output
 OutputBaseFilename=BBSPlayer-Setup-{#AppVersion}
-SetupIconFile=..\Assets\app.ico
+SetupIconFile=..\src\BbsPlayer\Assets\app.ico
 UninstallDisplayIcon={app}\{#AppExe}
 UninstallDisplayName={#AppName}
 WizardStyle=modern

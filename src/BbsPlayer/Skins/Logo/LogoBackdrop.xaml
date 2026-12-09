@@ -1,0 +1,24 @@
+<UserControl
+    x:Class="BbsPlayer.Skins.LogoBackdrop"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    IsTabStop="False">
+
+    <!-- What the Logo skin draws behind the video: the logo artwork filling a round window. -->
+    <Grid>
+        <!-- Teal underlay; also the surface that drags the window -->
+        <Ellipse x:Name="Disc" Fill="#81BDC8" />
+
+        <!-- The artwork is larger than the window; the round window shape crops it -->
+        <Canvas IsHitTestVisible="False">
+            <Image x:Name="Art" Stretch="Fill" />
+        </Canvas>
+
+        <!-- The logo's black ring, redrawn at the window's edge -->
+        <Ellipse x:Name="Ring" Stroke="#0A0C0D" IsHitTestVisible="False" />
+
+        <!-- Black outline around the screen, in the logo's heavy-outline style -->
+        <Rectangle x:Name="ScreenFrame" Fill="#0A0C0D" RadiusX="8" RadiusY="8"
+                   HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="False" />
+    </Grid>
+</UserControl>

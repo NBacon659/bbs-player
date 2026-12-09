@@ -8,8 +8,9 @@ cover the names or the logo.
 
 - The names "BBS Player", "BaconBitsStudio" and "BaconBitsStudio LLC"
 - The BaconBitsStudio logo, including every file derived from it in this
-  repository: `Assets/logo.png`, `Assets/app.ico`, `installer/wizard-large.bmp`
-  and `installer/wizard-small.bmp`
+  repository: `src/BbsPlayer/Assets/logo.svg`, `src/BbsPlayer/Assets/logo.png`,
+  `src/BbsPlayer/Assets/app.ico`, `installer/wizard-large.bmp` and
+  `installer/wizard-small.bmp`
 
 These are trademarks and copyrighted artwork of BaconBitsStudio LLC.
 All rights reserved.
